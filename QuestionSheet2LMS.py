@@ -23,6 +23,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import xml.etree.ElementTree as ET
 import shutil
 import base64
+from tempfile import TemporaryDirectory
 
 try:
     from openpyxl import load_workbook
@@ -2435,6 +2436,246 @@ def bereite_alle_fragen_vor(
 
 
 
+
+
+def bereite_zuordnung_vor(zeile):
+    """Leitet den ILIAS-Zuordnungsmodus aus den paarweisen ODS-Antworten ab.
+
+    Antwort A/B, C/D, E/F, ... sind die richtigen Verbindungen.
+    A, C, E, ... bilden die erste Seite, B, D, F, ... die zweite.
+    Sind auf beiden Seiten alle Texte eindeutig, gilt 1:1; andernfalls n:n.
+    Wiederholte Texte derselben Seite werden zu einem Element zusammengefasst.
+    """
+    antworten = hole_antworten(zeile)
+    anzahl = len(antworten)
+    if anzahl < 4 or anzahl % 2:
+        raise ValueError("Zuordnungsfragen benötigen mindestens zwei vollständige Paare (A/B, C/D, ...).")
+    erwartete = list(ANTWORT_BUCHSTABEN[:anzahl])
+    if list(antworten) != erwartete:
+        raise ValueError("Bei Zuordnungen müssen Antwort A, B, C, ... lückenlos ausgefüllt sein.")
+    if textwert(zeile.get("Richtige Antwort", "")):
+        raise ValueError("Bei ZUORDNUNG ergeben sich alle richtigen Paare aus A/B, C/D, ...; 'Richtige Antwort' bitte leer lassen.")
+
+    links_alle = erwartete[::2]
+    rechts_alle = erwartete[1::2]
+    links = []
+    rechts = []
+    links_nach_text = {}
+    rechts_nach_text = {}
+    richtige_paare = []
+    gesehen = set()
+    for l, r in zip(links_alle, rechts_alle):
+        l_text = antworten[l]
+        r_text = antworten[r]
+        if l_text not in links_nach_text:
+            links_nach_text[l_text] = l
+            links.append((l, l_text))
+        if r_text not in rechts_nach_text:
+            rechts_nach_text[r_text] = r
+            rechts.append((r, r_text))
+        paar = (links_nach_text[l_text], rechts_nach_text[r_text])
+        if paar in gesehen:
+            raise ValueError(f"Dasselbe richtige Zuordnungspaar ist mehrfach angegeben: {l_text} / {r_text}.")
+        gesehen.add(paar)
+        richtige_paare.append(paar)
+
+    modus = "1:1" if len(links) == len(links_alle) and len(rechts) == len(rechts_alle) else "n:n"
+    if modus == "n:n" and len(richtige_paare) == len(links) * len(rechts):
+        raise ValueError("Bei n:n muss mindestens eine falsche Kombination für die Maluspunkte übrig bleiben.")
+
+    gesamtpunkte = punktewert(zeile.get("Punkte", ""))
+    # Zwei Nachkommastellen; der letzte positive Wert fängt den Rundungsrest auf.
+    punkte_pro_paar = verteile_punkte(gesamtpunkte, len(richtige_paare), nachkommastellen=2)
+    richtige_mit_punkten = dict(zip(richtige_paare, punkte_pro_paar))
+    bewertungen = []
+    fehl_index = 0
+    for l, _ in links:
+        for r, _ in rechts:
+            if (l, r) in richtige_mit_punkten:
+                bewertungen.append((l, r, richtige_mit_punkten[(l, r)]))
+            elif modus == "n:n":
+                bewertungen.append((l, r, -punkte_pro_paar[fehl_index % len(punkte_pro_paar)]))
+                fehl_index += 1
+
+    gemeinsam = gemeinsame_fragefelder(zeile)
+    return {
+        "typ": "ZUORDNUNG", "matching_mode": modus,
+        "titel": titel_mit_punkten(zeile),
+        "einleitung": gemeinsam["einleitung"], "bild": gemeinsam["bild"],
+        "audio": gemeinsam["audio"], "video": gemeinsam["video"],
+        "frage": gemeinsam["frage"], "autor": gemeinsam["autor"],
+        "rueckmeldung": gemeinsam["rueckmeldung"],
+        "links": links, "rechts": rechts,
+        "bewertungen": bewertungen, "richtige_paare": richtige_paare,
+        "punkte": gesamtpunkte,
+    }
+
+
+def erzeuge_zuordnung_item(root, frage, frage_id):
+    """Erzeugt die QTI-Zuordnungsfrage analog zum ILIAS-5.4-Referenzexport."""
+    item = ET.SubElement(root, "item", {
+        "ident": frage_id, "title": frage["titel"], "maxattempts": "0"
+    })
+    ET.SubElement(item, "qticomment")
+    xml_text(item, "duration", "P0Y0M0DT0H1M0S")
+    qt = ET.SubElement(ET.SubElement(item, "itemmetadata"), "qtimetadata")
+    metadata(qt, "QUESTIONTYPE", "MATCHING QUESTION")
+    metadata(qt, "AUTHOR", frage["autor"])
+    metadata(qt, "additional_cont_edit_mode", "default")
+    metadata(qt, "externalId", frage_id)
+    metadata(qt, "shuffle", "1")
+    metadata(qt, "thumb_geometry", "100")
+    metadata(qt, "matching_mode", frage["matching_mode"])
+
+    presentation = ET.SubElement(item, "presentation", {"label": frage["titel"]})
+    flow = ET.SubElement(presentation, "flow")
+    # Bild/Fragetext durch die gleiche Funktion wie SC, MC usw.
+    erzeuge_fragematerial(flow, frage)
+    grp = ET.SubElement(flow, "response_grp", {"ident": "MQ", "rcardinality": "Multiple"})
+    choice = ET.SubElement(grp, "render_choice", {"shuffle": "Yes"})
+    # Feste IDs mit getrennten Bereichen. Die zweite Seite wird bei ILIAS
+    # im match_group der ersten Seite eingetragen.
+    link_ids = {k: str(10001 + i) for i, (k, _) in enumerate(frage["links"])}
+    rechts_ids = {k: str(20001 + i) for i, (k, _) in enumerate(frage["rechts"])}
+    gruppe = ",".join(rechts_ids.values())
+    for buchstabe, antwort in frage["links"]:
+        label = ET.SubElement(choice, "response_label", {
+            "ident": link_ids[buchstabe], "match_max": "1", "match_group": gruppe
+        })
+        mat = ET.SubElement(label, "material")
+        xml_text(mat, "mattext", antwort, {"texttype": "text/plain"})
+    for buchstabe, antwort in frage["rechts"]:
+        label = ET.SubElement(choice, "response_label", {"ident": rechts_ids[buchstabe]})
+        mat = ET.SubElement(label, "material")
+        xml_text(mat, "mattext", antwort, {"texttype": "text/plain"})
+
+    processing = ET.SubElement(item, "resprocessing")
+    ET.SubElement(ET.SubElement(processing, "outcomes"), "decvar")
+    # Referenzformat: varsubset mit Gegenseite zuerst und erster Seite danach.
+    for links, rechts, wert in frage["bewertungen"]:
+        rc = ET.SubElement(processing, "respcondition", {"continue": "Yes"})
+        cv = ET.SubElement(rc, "conditionvar")
+        xml_text(cv, "varsubset", f"{rechts_ids[rechts]},{link_ids[links]}", {"respident": "MQ"})
+        xml_text(rc, "setvar", format_punkte(wert), {"action": "Add"})
+        ET.SubElement(rc, "displayfeedback", {
+            "feedbacktype": "Response", "linkrefid": f"correct_{rechts_ids[rechts]}_"
+        })
+        item_feedback = ET.SubElement(item, "itemfeedback", {
+            "ident": f"correct_{rechts_ids[rechts]}_{link_ids[links]}", "view": "All"
+        })
+        mat = ET.SubElement(ET.SubElement(item_feedback, "flow_mat"), "material")
+        ET.SubElement(mat, "mattext")
+
+    if frage["rueckmeldung"]:
+        rc = ET.SubElement(processing, "respcondition", {"continue": "Yes"})
+        cv = ET.SubElement(rc, "conditionvar")
+        # Feedback sobald mindestens eine richtige Verbindung fehlt oder
+        # eine falsche Verbindung gesetzt wurde.
+        oder = ET.SubElement(cv, "or")
+        for links, rechts, wert in frage["bewertungen"]:
+            if wert > 0:
+                condition = ET.SubElement(oder, "not")
+            else:
+                condition = oder
+            xml_text(condition, "varsubset", f"{rechts_ids[rechts]},{link_ids[links]}", {"respident": "MQ"})
+        ET.SubElement(rc, "displayfeedback", {
+            "feedbacktype": "Response", "linkrefid": "response_onenotcorrect"
+        })
+        feedback = ET.SubElement(item, "itemfeedback", {"ident": "response_onenotcorrect", "view": "All"})
+        mat = ET.SubElement(ET.SubElement(feedback, "flow_mat"), "material")
+        xml_text(mat, "mattext", frage["rueckmeldung"], {"texttype": "text/xhtml"})
+
+
+def bereite_begriffe_benennen_vor(zeile):
+    """Richtige Antwort = Anzahl; Antwort A bis Z = zulässige Begriffe."""
+    antworten = hole_antworten(zeile)
+    if not antworten:
+        raise ValueError("Begriffe benennen benötigt mindestens einen Lösungsbegriff.")
+    if list(antworten) != list(ANTWORT_BUCHSTABEN[:len(antworten)]):
+        raise ValueError("Bei Begriffe benennen müssen die Antworten lückenlos ab Antwort A ausgefüllt sein.")
+    gesehen = set()
+    for buchstabe, antwort in antworten.items():
+        if "," in antwort:
+            raise ValueError(f"Antwort {buchstabe.upper()} enthält ein Komma. ILIAS verwendet Kommas als Trennzeichen.")
+        if any(ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF or ord(c) in (0xFFFE, 0xFFFF) for c in antwort):
+            raise ValueError(f"Antwort {buchstabe.upper()} enthält unzulässige Steuerzeichen oder Zeilenumbrüche.")
+        schluessel = antwort.casefold()
+        if schluessel in gesehen:
+            raise ValueError(f"Antwort {buchstabe.upper()} ist ein mehrfach angegebener Lösungsbegriff (Groß-/Kleinschreibung ignoriert).")
+        gesehen.add(schluessel)
+    anzahl = dezimalwert(zeile.get("Richtige Antwort", ""), "Richtige Antwort")
+    if not anzahl.is_finite() or anzahl != anzahl.to_integral_value() or not 1 <= anzahl <= len(antworten):
+        raise ValueError(f"Bei Begriffe benennen muss 'Richtige Antwort' eine ganze Zahl von 1 bis {len(antworten)} sein.")
+    anzahl = int(anzahl)
+    punkte = dezimalwert(zeile.get("Punkte", ""), "Punkte")
+    if not punkte.is_finite() or punkte <= 0:
+        raise ValueError("Die Punktzahl muss endlich und größer als 0 sein.")
+    # TextSubset speichert Punkte je Begriff, nicht je Eingabefeld.
+    # Alle Begriffe müssen gleich bewertet werden; kein Rundungsrest auf
+    # einem einzelnen Begriff. Einheitlich kaufmännisch auf Cent runden.
+    teilpunkt = (punkte / Decimal(anzahl)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if teilpunkt <= 0:
+        raise ValueError("Die Punktzahl pro Begriff ist zu klein.")
+    effektiv = teilpunkt * anzahl
+    gemeinsam = gemeinsame_fragefelder(zeile)
+    if not gemeinsam["frage"]:
+        raise ValueError("Begriffe benennen benötigt einen Fragetext.")
+    titelzeile = dict(zeile, Punkte=effektiv)
+    return {
+        "typ": "BEGRIFFE_BENENNEN", "titel": titel_mit_punkten(titelzeile),
+        **gemeinsam, "antworten": list(antworten.values()),
+        "anzahl_richtige": anzahl, "punkte": effektiv, "teilpunkt": teilpunkt,
+        "urspruengliche_punkte": punkte,
+        "frage_id": textwert(zeile.get("Frage_ID", "")),
+    }
+
+
+def erzeuge_begriffe_benennen_item(root, frage, frage_id):
+    """TextSubset nach ILIAS-5.4-Referenzexport, mit Standardmedien."""
+    item = ET.SubElement(root, "item", {"ident": frage_id, "title": frage["titel"], "maxattempts": "0"})
+    ET.SubElement(item, "qticomment")
+    xml_text(item, "duration", "P0Y0M0DT0H1M0S")
+    qt = ET.SubElement(ET.SubElement(item, "itemmetadata"), "qtimetadata")
+    for label, wert in (
+        ("QUESTIONTYPE", "TEXTSUBSET QUESTION"), ("AUTHOR", frage["autor"]),
+        ("additional_cont_edit_mode", "default"), ("externalId", frage_id),
+        ("textrating", "ci"), ("correctanswers", str(frage["anzahl_richtige"])),
+        ("points", format_punkte(frage["punkte"])),
+    ):
+        metadata(qt, label, wert)
+    presentation = ET.SubElement(item, "presentation", {"label": frage["titel"]})
+    flow = ET.SubElement(presentation, "flow")
+    erzeuge_fragematerial(flow, frage)
+    breite = str(max(1, (max(map(len, frage["antworten"])) * 5 + 3) // 4))
+    ids = [f"{i:02d}" for i in range(1, frage["anzahl_richtige"] + 1)]
+    for i in ids:
+        response = ET.SubElement(flow, "response_str", {"ident": f"TEXTSUBSET_{i}", "rcardinality": "Single"})
+        ET.SubElement(response, "render_fib", {"fibtype": "String", "columns": breite})
+    processing = ET.SubElement(item, "resprocessing")
+    outcomes = ET.SubElement(processing, "outcomes")
+    ET.SubElement(outcomes, "decvar")
+    ET.SubElement(outcomes, "decvar", {"varname": "matches", "defaultval": "0"})
+    loesungen = ",".join(frage["antworten"])
+    for i in ids:
+        rc = ET.SubElement(processing, "respcondition", {"continue": "Yes"})
+        cv = ET.SubElement(rc, "conditionvar")
+        xml_text(cv, "varsubset", loesungen, {"respident": f"TEXTSUBSET_{i}"})
+        xml_text(rc, "setvar", format_punkte(frage["teilpunkt"]), {"varname": "matches", "action": "Add"})
+        ET.SubElement(rc, "displayfeedback", {"feedbacktype": "Response", "linkrefid": f"Matches_{i}"})
+    if frage["rueckmeldung"]:
+        rc = ET.SubElement(processing, "respcondition", {"continue": "Yes"})
+        cv = ET.SubElement(ET.SubElement(rc, "conditionvar"), "not")
+        xml_text(cv, "varsubset", format_punkte(frage["punkte"]), {"respident": "points"})
+        ET.SubElement(rc, "displayfeedback", {"feedbacktype": "Response", "linkrefid": "response_onenotcorrect"})
+    for i in ids:
+        feedback = ET.SubElement(item, "itemfeedback", {"ident": f"Matches_{i}", "view": "All"})
+        ET.SubElement(ET.SubElement(ET.SubElement(feedback, "flow_mat"), "material"), "mattext")
+    if frage["rueckmeldung"]:
+        feedback = ET.SubElement(item, "itemfeedback", {"ident": "response_onenotcorrect", "view": "All"})
+        mat = ET.SubElement(ET.SubElement(feedback, "flow_mat"), "material")
+        xml_text(mat, "mattext", frage["rueckmeldung"], {"texttype": "text/xhtml"})
+
+
 def bereite_frage_vor(zeile):
     """
     Verteilt anhand des Fragetyps auf die
@@ -2444,6 +2685,12 @@ def bereite_frage_vor(zeile):
     fragetyp = textwert(
         zeile.get("Fragetyp", "")
     ).upper()
+
+    if fragetyp in ("BEGRIFFE BENENNEN", "BEGRIFFE_BENENNEN"):
+        return bereite_begriffe_benennen_vor(zeile)
+
+    if fragetyp == "ZUORDNUNG":
+        return bereite_zuordnung_vor(zeile)
 
     if fragetyp == "SC":
         return bereite_sc_vor(zeile)
@@ -5179,6 +5426,12 @@ def erzeuge_lueckentext_item(
 
     metadata(
         qt_metadata,
+        "feedback_mode",
+        "gapQuestion"
+    )
+
+    metadata(
+        qt_metadata,
         "combinations",
         "W10="
     )
@@ -6097,6 +6350,12 @@ def erzeuge_qti(fragen, basisname, zielordner):
                 frage_id
             )
             
+        elif frage["typ"] == "ZUORDNUNG":
+            erzeuge_zuordnung_item(root, frage, frage_id)
+
+        elif frage["typ"] == "BEGRIFFE_BENENNEN":
+            erzeuge_begriffe_benennen_item(root, frage, frage_id)
+
         elif frage["typ"] == "KPRIM":
             erzeuge_kprim_item(
                 root,
@@ -6689,31 +6948,8 @@ def erzeuge_pool_id():
 
 
 
-def loesche_exportarbeitsordner(zielordner, ausgabeverzeichnis):
-    """
-    Löscht ausschließlich von QuestionSheet2LMS erzeugte Arbeitsordner
-    direkt innerhalb des vorgesehenen Ausgabeverzeichnisses.
-    """
-    ziel = Path(zielordner).resolve()
-    basis = Path(ausgabeverzeichnis).resolve()
-    name = ziel.name
 
-    ist_poolordner = (
-        name.startswith("il_1001_qst_")
-        and name.endswith("_qpl")
-    )
-    ist_testordner = (
-        "__0__tst_" in name
-    )
 
-    if ziel.parent != basis or not (ist_poolordner or ist_testordner):
-        raise RuntimeError(
-            "Sicherheitsabbruch: Unerwarteter temporärer Exportpfad. "
-            f"Ordner wurde nicht gelöscht: {ziel}"
-        )
-
-    if ziel.exists():
-        shutil.rmtree(ziel)
 
 
 def erzeuge_zip(fragen, ausgabeverzeichnis, pooltitel="QuestionSheet2LMS"):
@@ -6722,10 +6958,16 @@ def erzeuge_zip(fragen, ausgabeverzeichnis, pooltitel="QuestionSheet2LMS"):
     basisname = f"il_1001_qst_{pool_id}"
     ordnername = f"{basisname}_qpl"
 
+
     ausgabeverzeichnis = Path(ausgabeverzeichnis)
-    zielordner = ausgabeverzeichnis / ordnername
     zip_datei = ausgabeverzeichnis / f"{ordnername}.zip"
-    zielordner.mkdir(parents=True, exist_ok=True)
+
+    temp_ordner = TemporaryDirectory(prefix="QuestionSheet2LMS_")
+    zielordner = Path(temp_ordner.name) / ordnername
+    zielordner.mkdir()
+
+
+
 
     try:
         bereite_bilder_vor(
@@ -6788,11 +7030,7 @@ def erzeuge_zip(fragen, ausgabeverzeichnis, pooltitel="QuestionSheet2LMS"):
         return zip_datei
 
     finally:
-        loesche_exportarbeitsordner(
-            zielordner,
-            ausgabeverzeichnis
-        )
-
+        temp_ordner.cleanup()
 
 
 
@@ -7035,6 +7273,12 @@ def erzeuge_test_qti_54(fragen, testtitel, autor, zielordner, objekt_id):
 
         elif frage["typ"] == "MC":
             erzeuge_mc_item(assessment, frage, frage_id)
+
+        elif frage["typ"] == "ZUORDNUNG":
+            erzeuge_zuordnung_item(assessment, frage, frage_id)
+
+        elif frage["typ"] == "BEGRIFFE_BENENNEN":
+            erzeuge_begriffe_benennen_item(assessment, frage, frage_id)
 
         elif frage["typ"] == "KPRIM":
             erzeuge_kprim_item(assessment, frage, frage_id)
@@ -7899,20 +8143,33 @@ def erzeuge_test_zip_54(
         ausgabeverzeichnis
     )
 
-    zielordner = (
-        ausgabeverzeichnis
-        / ordnername
-    )
+
+
 
     zip_datei = (
         ausgabeverzeichnis
         / f"{ordnername}.zip"
     )
 
-    zielordner.mkdir(
-        parents=True,
-        exist_ok=True
+    temp_ordner = TemporaryDirectory(prefix="QuestionSheet2LMS_")
+
+    zielordner = (
+        Path(temp_ordner.name)
+        / ordnername
     )
+
+    zielordner.mkdir()
+
+
+
+
+
+
+
+
+
+
+
 
     autor = next(
         (
@@ -8160,13 +8417,42 @@ def erzeuge_test_zip_54(
         return zip_datei
 
     finally:
-
-        loesche_exportarbeitsordner(
-            zielordner,
-            ausgabeverzeichnis
-        )
+        temp_ordner.cleanup()
 
 
+def gib_exporthinweise_aus(zeilen, fragen, logger=print):
+    """Gibt nicht kritische Exporthinweise gesammelt aus."""
+    hinweise = []
+    rundung = False
+    for zeile in zeilen:
+        if (textwert(zeile.get("Fragetyp", "")).upper() == "KPRIM"
+                and not textwert(zeile.get("Richtige Antwort", ""))):
+            hinweise.append(
+                f"Frage_ID {textwert(zeile.get('Frage_ID', ''))}: "
+                "Bei KPrim sind alle vier Aussagen als falsch gekennzeichnet."
+            )
+    for frage in fragen:
+        if (frage.get("typ") == "BEGRIFFE_BENENNEN"
+                and frage["punkte"] != frage["urspruengliche_punkte"]):
+            rundung = True
+            soll = format_punkte(frage["urspruengliche_punkte"]).replace(".", ",")
+            ist = format_punkte(frage["punkte"]).replace(".", ",")
+            hinweise.append(
+                f"Frage_ID {frage['frage_id']}: {frage['titel']}: "
+                f"{soll} angegebene Punkte, {ist} effektive Punkte durch Rundung."
+            )
+    if hinweise:
+        logger("")
+        logger("-" * 50)
+        logger("1 Hinweis zum Export:" if len(hinweise) == 1
+               else f"{len(hinweise)} Hinweise zum Export:")
+        logger("-" * 50)
+        for hinweis in hinweise:
+            logger(hinweis)
+        if rundung:
+            logger("")
+            logger("Wählen Sie gegebenenfalls eine Punktzahl, die sich ohne "
+                   "Rundung gleichmäßig auf die geforderten Antworten verteilen lässt.")
 
 
 def main():
@@ -8229,47 +8515,6 @@ def main():
 
 
 
-        for zeile in zeilen:
-
-            if (
-                textwert(
-                    zeile.get(
-                        "Fragetyp",
-                        ""
-                    )
-                ).upper() == "KPRIM"
-                and not textwert(
-                    zeile.get(
-                        "Richtige Antwort",
-                        ""
-                    )
-                )
-            ):
-
-                print(
-                    "Hinweis: "
-                    f"Bei der KPrim-Frage mit Frage_ID "
-                    f"{textwert(zeile.get('Frage_ID', ''))} "
-                    "sind alle vier Aussagen als falsch gekennzeichnet."
-                )
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
         print(
             f"Daraus wurden {len(fragen)} Fragen erkannt."
         )
@@ -8319,6 +8564,8 @@ def main():
             f"Test-ZIP erstellt: {test_zip}"
         )
 
+        gib_exporthinweise_aus(zeilen, fragen)
+
     except Exception as e:
 
         print()
@@ -8338,7 +8585,7 @@ if __name__ == "__main__":
 # Oeffentliche API fuer die grafische Benutzeroberflaeche
 # -----------------------------------------------------------------------------
 
-def bereite_export_vor(datei, logger=None):
+def bereite_export_vor(datei, logger=None, *, hinweise_ausgeben=True):
     """Liest und validiert eine Quelldatei fuer die GUI.
 
     Rueckgabe:
@@ -8353,6 +8600,8 @@ def bereite_export_vor(datei, logger=None):
         logger(f"{len(zeilen)} Tabellenzeilen eingelesen.")
         logger(f"Daraus wurden {len(fragen)} Fragen erkannt.")
         logger(f"Gesamtpunktzahl: {format_punkte(gesamtpunkte)} Punkte.")
+        if hinweise_ausgeben:
+            gib_exporthinweise_aus(zeilen, fragen, logger)
 
     return zeilen, fragen, gesamtpunkte
 
@@ -8370,7 +8619,8 @@ def exportiere_datei(
     datei = Path(datei)
     zeilen, fragen, gesamtpunkte = bereite_export_vor(
         datei,
-        logger=logger
+        logger=logger,
+        hinweise_ausgeben=False
     )
 
     dateien = []
@@ -8394,6 +8644,9 @@ def exportiere_datei(
         dateien.append(test_zip)
         if logger is not None:
             logger(f"Test-ZIP erstellt: {test_zip.name}")
+
+    if logger is not None:
+        gib_exporthinweise_aus(zeilen, fragen, logger)
 
     return {
         "tabellenzeilen": len(zeilen),

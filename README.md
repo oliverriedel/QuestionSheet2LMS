@@ -8,7 +8,7 @@ Aufgaben werden in XLSX-, ODS- oder CSV-Dateien erfasst. QuestionSheet2LMS
 prüft die Eingaben, bereitet die Fragetypen auf und erzeugt daraus
 importierbare ILIAS-Fragenpool-Dateien oder vollständige ILIAS-Testobjekte.
 
-Der Schwerpunkt der aktuellen Alpha-Version liegt auf ILIAS.
+Der Schwerpunkt der aktuellen Alpha-Version (v_0.4) liegt auf ILIAS.
 
 ## Download für Windows
 
@@ -54,7 +54,9 @@ Import- und Funktionstests entwickelt.
   Angaben wie Online-Status, Testpasswort und zeitliche Verfügbarkeit werden
   anschließend in ILIAS gesetzt.
 - **Mehrere Fragetypen:** SC, MC, KPrim, Freitext, vertikale und horizontale
-  Anordnung sowie Lückentextfragen mit Text-, Auswahl- und Zahllücken.
+  Anordnung, Lückentextfragen mit Text-, Auswahl- und Zahllücken sowie
+  Zuordnungsfragen (1:1 und n:m) sowie „Begriffe benennen“ mit frei
+  wählbarer Anzahl geforderter Begriffe.
 - **Mehrere MC-Bewertungsverfahren:** All-or-Nothing, Nur-Richtige,
   Richtig-minus-Falsch und Bewertung jeder Aussage.
 - **Bilder:** Abbildungen können automatisch als ILIAS Media Objects in den
@@ -85,6 +87,8 @@ Import- und Funktionstests entwickelt.
 | Vertikale Anordnung | ✅ | ✅ | ✅ |
 | Horizontale Anordnung | ✅ | ✅ | ✅ |
 | Lückentext | ✅ | ✅ | ✅ |
+| Zuordnungsfrage | ✅ | ✅ | ✅ |
+| Begriffe benennen | ✅ | ✅ | ✅ |
 | Bild im Fragetext | ✅ | ✅ | ✅ |
 | Audio im Fragetext | ✅ | ✅ | ✅ |
 | Video im Fragetext | ✅ | ✅ | ✅ |
@@ -121,7 +125,7 @@ daraus resultierende Darstellung in ILIAS
 
 Eine weitere Kurzanleitung beschreibt den Import der mit
 QuestionSheet2LMS erzeugten vollständigen Tests und Fragenpools in ILIAS
-(Import_von_QuestionsSheet2LMS_in_ILIAS.pdf).
+(Import_von_QuestionSheet2LMS_in_ILIAS.pdf).
 
 ## 🔒 Datenschutz & Sicherheit
 

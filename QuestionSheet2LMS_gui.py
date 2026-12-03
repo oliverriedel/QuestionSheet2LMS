@@ -22,7 +22,7 @@ import sys
 
 import QuestionSheet2LMS
 
-VERSION = "0.3.0-alpha"
+VERSION = "0.4-alpha"
 
 
 class QuestionSheet2LMSGUI:
@@ -38,6 +38,7 @@ class QuestionSheet2LMSGUI:
         self.eingabedatei = tk.StringVar()
         self.letzte_zip_dateien = []
         self.letzter_zielordner = None
+        self.letzte_hinweise = ""
 
         self.zusammenfassung = tk.StringVar(
             value="Noch keine Datei geprüft."
@@ -85,8 +86,7 @@ class QuestionSheet2LMSGUI:
         datei_feld = tk.Entry(
             eingabe_frame,
             textvariable=self.eingabedatei,
-            width=75,
-            state="readonly"
+            width=75
         )
         datei_feld.pack(
             side="left",
@@ -237,6 +237,24 @@ class QuestionSheet2LMSGUI:
         ):
             button.config(state=state)
 
+    def zeige_exporthinweise(self, protokoll):
+        """Zeigt den gesammelten Hinweisblock des Exportkerns."""
+        trennlinie = "-" * 50
+        if trennlinie not in protokoll:
+            self.letzte_hinweise = ""
+            return
+
+        beginn = protokoll.index(trennlinie)
+        hinweise = "\n".join(protokoll[beginn:])
+
+        if hinweise != self.letzte_hinweise:
+            messagebox.showwarning(
+                "Hinweise zum Export",
+                hinweise,
+                parent=self.root
+            )
+            self.letzte_hinweise = hinweise
+
     def datei_auswaehlen(self):
         datei = filedialog.askopenfilename(
             title="Aufgabendatei auswählen",
@@ -253,6 +271,7 @@ class QuestionSheet2LMSGUI:
             return
 
         self.eingabedatei.set(datei)
+        self.letzte_hinweise = ""
         self.letzte_zip_dateien = []
         self.letzter_zielordner = None
         self.zielordner_button.config(state="disabled")
@@ -264,10 +283,11 @@ class QuestionSheet2LMSGUI:
             )
             self.root.update_idletasks()
 
+            protokoll = []
             zeilen, fragen, gesamtpunkte = (
                 QuestionSheet2LMS.bereite_export_vor(
                     Path(datei),
-                    logger=lambda _text="": None
+                    logger=protokoll.append
                 )
             )
 
@@ -283,6 +303,7 @@ class QuestionSheet2LMSGUI:
             )
 
             self.setze_export_buttons("normal")
+            self.zeige_exporthinweise(protokoll)
 
         except Exception as e:
             self.zusammenfassung.set(
@@ -379,11 +400,12 @@ class QuestionSheet2LMSGUI:
             )
             self.root.update_idletasks()
 
+            protokoll = []
             ergebnis = QuestionSheet2LMS.exportiere_datei(
                 datei,
                 export_pool=export_pool,
                 export_test=export_test,
-                logger=lambda _text="": None
+                logger=protokoll.append
             )
 
             self.letzte_zip_dateien = ergebnis["dateien"]
@@ -408,6 +430,8 @@ class QuestionSheet2LMSGUI:
             self.status.set(
                 "Export erfolgreich erstellt."
             )
+
+            self.zeige_exporthinweise(protokoll)
 
             messagebox.showinfo(
                 "Export erfolgreich",
