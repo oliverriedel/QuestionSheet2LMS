@@ -4,26 +4,35 @@ Microsoft Visual C++ Runtime
 The Windows executable of QuestionSheet2LMS contains the following
 Microsoft Visual C++ Runtime components:
 
-    VCRUNTIME140.dll
-    VCRUNTIME140_1.dll
+    VCRUNTIME140.dll       14.51.36247.0
+    VCRUNTIME140_1.dll     14.51.36247.0
 
-These files originate from the official Python 3.14.7 Windows
+These files originate from the official Python 3.14.11 Windows
 distribution used to build QuestionSheet2LMS and are incorporated
 into the executable by PyInstaller.
 
+Copyright Microsoft Corporation. All rights reserved.
+
 The Microsoft Visual C++ Runtime components remain subject to the
 applicable Microsoft Software License Terms and redistribution
-conditions.
+conditions. They are not licensed under the GPL-3.0-or-later
+license of QuestionSheet2LMS.
 
-Microsoft states that redistribution of Visual C++ Runtime files
-is subject to the applicable license terms for Visual Studio and
-the Visual C++ Redistributable.
+The additional redistribution conditions applicable to the Python
+Windows binary build are documented in:
+
+    PYTHON-3.14.11-LICENSE.txt
+
+Section:
+    Additional Conditions for this Windows binary build
 
 Official Microsoft information:
 
 https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
 
 https://learn.microsoft.com/cpp/windows/determining-which-dlls-to-redistribute
+
+https://visualstudio.microsoft.com/license-terms/
 
 This notice is provided for attribution and transparency. It does
 not modify or replace Microsoft's license terms.
