@@ -2,6 +2,7 @@ QuestionSheet2LMS – Third-Party Software Notices
 =================================================
 
 Version: 0.4-alpha
+Windows build: 2026-12-10
 
 QuestionSheet2LMS is distributed under the GNU General Public License,
 version 3 or later (GPL-3.0-or-later).
@@ -11,7 +12,7 @@ The corresponding license texts and notices are provided in the
 "release_licenses" directory.
 
 
-1. Python 3.14.7
+1. Python 3.14.11
 ----------------
 Component:
 Python runtime and Python standard library
@@ -22,7 +23,7 @@ Python Software Foundation License Version 2 (PSF-2.0)
 Project:
 https://www.python.org/
 
-QuestionSheet2LMS.exe contains the Python 3.14.7 runtime, including
+QuestionSheet2LMS.exe contains the Python 3.14.11 runtime, including
 python314.dll and parts of the Python standard library.
 
 The Python distribution incorporates additional third-party software
@@ -30,17 +31,18 @@ under separate licenses. The Windows executable contains, among other
 components, libraries used by CPython such as OpenSSL, libffi, zlib,
 Zstandard and libtommath.
 
-The applicable Python license and incorporated-software notices are
-contained in:
+The Python license and bundled third-party notices are contained in:
 
-    release_licenses/PYTHON-3.14.7-LICENSE.txt
+    release_licenses/PYTHON-3.14.11-LICENSE.txt
+
+Additional component-specific license texts are listed in Section 9.
 
 Further information:
 https://docs.python.org/3.14/license.html
 
 
-2. Tcl/Tk 9.0
---------------
+2. Tcl/Tk 9.0.5
+----------------
 Component:
 Tcl/Tk runtime used by Python's tkinter module
 
@@ -55,9 +57,9 @@ QuestionSheet2LMS.exe contains Tcl/Tk runtime components, including:
     tcl90.dll
     tcl9tk90.dll
 
-The full license text is contained in:
+The Tcl and Tk license texts are contained in:
 
-    release_licenses/TCL-TK-9.0-LICENSE.txt
+    release_licenses/PYTHON-3.14.11-LICENSE.txt
 
 
 3. openpyxl 3.1.5
@@ -170,61 +172,82 @@ The PyInstaller license file from the build environment is contained in:
 
 
 8. Microsoft Visual C++ Runtime
--------------------------------
+------------------------------
+
 Components:
 
-    VCRUNTIME140.dll
-    VCRUNTIME140_1.dll
+    VCRUNTIME140.dll       14.51.36247.0
+    VCRUNTIME140_1.dll     14.51.36247.0
 
-These Microsoft Visual C++ Runtime components originate from the
-official Python 3.14.7 Windows distribution used to build
-QuestionSheet2LMS and are incorporated into the executable by
-PyInstaller.
+These Microsoft Visual C++ Runtime components originate from
+the official Python 3.14.11 Windows distribution used to build
+QuestionSheet2LMS and are incorporated into the executable
+by PyInstaller.
 
-The components remain subject to the applicable Microsoft Software
-License Terms and redistribution conditions.
+The components remain subject to the applicable Microsoft
+Software License Terms and redistribution conditions.
 
-Further information is contained in:
+The corresponding notice and additional redistribution
+conditions are documented in:
 
     release_licenses/MICROSOFT-VC-RUNTIME-NOTICE.txt
+    release_licenses/PYTHON-3.14.11-LICENSE.txt
 
-Official Microsoft redistribution information:
-https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
+Further information:
 
+    https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
+    https://learn.microsoft.com/cpp/windows/determining-which-dlls-to-redistribute
+    https://visualstudio.microsoft.com/license-terms/
 
 9. Additional native components included with CPython
------------------------------------------------------
-The Windows executable also contains native libraries and Python
-extension modules distributed with or used by CPython, including
-components such as:
+----------------------------------------------------
 
-    libcrypto-3.dll
-    libssl-3.dll
-    libffi-8.dll
-    libtommath.dll
-    zlib1.dll
+QuestionSheet2LMS.exe includes additional native software
+components distributed with the official Python Windows
+runtime.
 
-and CPython extension modules such as:
+The following components are covered by license texts
+included in the Python license file:
 
-    _bz2.pyd
-    _ctypes.pyd
-    _hashlib.pyd
-    _lzma.pyd
-    _ssl.pyd
-    _zstd.pyd
-    pyexpat.pyd
+    bzip2
+    libffi
+    Zstandard
 
-The applicable licenses and acknowledgements for software incorporated
-into Python are documented in the Python 3.14.7 license material.
+    release_licenses/PYTHON-3.14.11-LICENSE.txt
 
-See:
+Additional component-specific license texts are provided
+for the following libraries:
 
-    release_licenses/PYTHON-3.14.7-LICENSE.txt
+OpenSSL 3.5.10
+    release_licenses/OPENSSL-3.5.10-LICENSE.txt
 
-and:
+    Copyright (c) 1998-2026 The OpenSSL Project Authors
+    Copyright (c) 1995-1998 Eric A. Young, Tim J. Hudson
+    All rights reserved.
 
-https://docs.python.org/3.14/license.html
+Expat 2.11.0
+    release_licenses/EXPAT-2.11.0-LICENSE.txt
 
+zlib-ng 2.2.5
+    release_licenses/ZLIB-NG-2.2.5-LICENSE.txt
+
+zlib 1.4
+    release_licenses/ZLIB-1.4-LICENSE.txt
+
+LibTomMath 1.3.0
+    release_licenses/LIBTOMMATH-1.3.0-LICENSE.txt
+
+mpdecimal 4.0.0
+    release_licenses/MPDECIMAL-4.0.0-LICENSE.txt
+
+XZ Utils 5.2.5 (liblzma)
+    release_licenses/XZ-5.2.5-LICENSE.txt
+
+These components retain their respective licenses.
+The original license texts are provided without modification.
+
+Further information:
+    https://docs.python.org/3.14/license.html
 
 10. Scope of this notice
 ------------------------
